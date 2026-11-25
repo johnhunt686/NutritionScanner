@@ -118,6 +118,7 @@ export default function ScanResult({ route, navigation }: Props) {
 
   const matchedCount = results.filter((result) => result.matched).length;
   const unmatchedCount = results.length - matchedCount;
+  const alertedCount = results.filter((result) => result.alerted).length;
 
   return (
     <View style={styles.container}>
@@ -139,6 +140,7 @@ export default function ScanResult({ route, navigation }: Props) {
           <Text style={styles.resultsSummary}>
             {matchedCount} matched
             {unmatchedCount > 0 ? ` · ${unmatchedCount} not found` : ''}
+            {alertedCount > 0 ? ` · ${alertedCount} with alerts` : ''}
           </Text>
         )}
       </View>
@@ -164,7 +166,7 @@ export default function ScanResult({ route, navigation }: Props) {
               name={result.name}
               description={result.description}
               tags={result.tags}
-              status={result.matched ? 'matched' : 'unmatched'}
+              status={result.matched ? 'unmatched' : result.alerted ? 'alerted' : 'matched'}
               onPress={
                 result.matched
                   ? () =>

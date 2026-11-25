@@ -16,7 +16,7 @@ export interface IngredientResultProps {
   name: string;
   description: string;
   tags?: IngredientResultTag[];
-  status?: 'matched' | 'unmatched';
+  status?: 'matched' | 'unmatched' | 'alerted';
   onPress?: () => void;
 }
 
@@ -32,12 +32,14 @@ export const IngredientResult: React.FC<IngredientResultProps> = ({
   const visibleTags = tags.slice(0, 2);
   const remainingTagCount = tags.length - visibleTags.length;
   const isUnmatched = status === 'unmatched';
+  const isAlerted = status === 'alerted';
 
   return (
     <Pressable
       style={({ pressed }) => [
         styles.container,
         isUnmatched && styles.unmatchedContainer,
+        isAlerted && styles.unmatchedContainer,
         pressed && onPress && styles.pressed,
       ]}
       onPress={() => {
