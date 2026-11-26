@@ -166,7 +166,7 @@ export default function ScanResult({ route, navigation }: Props) {
               name={result.name}
               description={result.description}
               tags={result.tags}
-              status={result.matched ? 'unmatched' : result.alerted ? 'alerted' : 'matched'}
+              status={!result.matched ? 'unmatched' : result.alerted ? 'alerted' : 'matched'}
               onPress={
                 result.matched
                   ? () =>

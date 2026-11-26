@@ -55,7 +55,7 @@ export const IngredientResult: React.FC<IngredientResultProps> = ({
     >
       <View style={[styles.iconBadge, isUnmatched && styles.unmatchedIconBadge]}>
         <Ionicons
-          name={isUnmatched ? 'alert-circle-outline' : 'nutrition-outline'}
+          name={isUnmatched || isAlerted ? 'alert-circle-outline' : 'nutrition-outline'}
           size={21}
           color={isUnmatched ? colors.theme.alert : colors.theme.primary}
         />
