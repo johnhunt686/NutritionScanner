@@ -14,6 +14,7 @@ import type { RootStackParamList } from '../navigation/AppNavigator';
 import { useDatabase } from '../../db/useDatabase';
 import { theme } from '../theme';
 import { useAppSettings, vibrateIfEnabled } from '../state/AppSettingsContext';
+import { AiChatSheet } from '../components/ui/AiChatSheet';
 
 const { spacing, typography, radii, border } = theme;
 type Props = NativeStackScreenProps<RootStackParamList, 'Sources'>;
@@ -57,6 +58,7 @@ export default function Sources({ route }: Props) {
   const [expanded, setExpanded] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [chatVisible, setChatVisible] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -108,8 +110,24 @@ export default function Sources({ route }: Props) {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>{name}</Text>
-      <Text style={styles.muted}>Research and supporting evidence</Text>
+      <View style={styles.titleRow}>
+        <View style={styles.titleCopy}>
+          <Text style={styles.title}>{name}</Text>
+          <Text style={styles.muted}>Research and supporting evidence</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Ask AI about these sources"
+          style={styles.askButton}
+          onPress={() => {
+            vibrateIfEnabled(settings.vibrations);
+            setChatVisible(true);
+          }}
+        >
+          <Ionicons name="sparkles" size={17} color={colors.theme.primary} />
+          <Text style={styles.askButtonText}>Ask AI</Text>
+        </Pressable>
+      </View>
       <View style={styles.heading}>
         <Text style={styles.headingText}>Sources</Text>
         <Text style={styles.muted}>
@@ -199,6 +217,25 @@ export default function Sources({ route }: Props) {
           );
         })
       )}
+      <AiChatSheet
+        visible={chatVisible}
+        onClose={() => setChatVisible(false)}
+        context={{
+          ingredientId,
+          ingredientName: name,
+          sourceIds: sources.map((source) => source.id),
+          sourceSummary: sources
+            .map((source) => source.summary)
+            .filter((summary): summary is string => Boolean(summary?.trim()))
+            .join('\n'),
+        }}
+        suggestions={[
+          'Summarize the evidence',
+          'Which sources disagree?',
+          'What are the strongest findings?',
+          'What is still uncertain?',
+        ]}
+      />
     </ScrollView>
   );
 }
@@ -217,6 +254,31 @@ const createStyles = (colors: import('../theme/colors').SemanticThemeColors) =>
       color: colors.text,
       fontSize: typography.fontSizes.display,
       fontFamily: typography.fonts.heading,
+    },
+    titleRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+    },
+    titleCopy: {
+      flex: 1,
+    },
+    askButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      backgroundColor: colors.content,
+      borderWidth: border.thin,
+      borderColor: `${colors.primary}55`,
+      borderRadius: radii.full,
+    },
+    askButtonText: {
+      color: colors.primary,
+      fontFamily: typography.fonts.heading,
+      fontSize: typography.fontSizes.small,
+      fontWeight: typography.fontWeights.bold,
     },
     muted: {
       color: colors.primaryAccent,

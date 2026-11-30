@@ -7,6 +7,7 @@ import { AppButton } from '../components/ui/AppButton';
 import { theme } from '../theme';
 import { useDatabase } from '../../db/useDatabase';
 import { useAppSettings } from '../state/AppSettingsContext';
+import { AiChatSheet } from '../components/ui/AiChatSheet';
 
 const { spacing, border, typography, radii } = theme;
 
@@ -31,6 +32,7 @@ export default function IngredientDetailed({ route, navigation }: Props) {
   const [ingredient, setIngredient] = useState<IngredientDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [chatVisible, setChatVisible] = useState(false);
 
   useEffect(() => {
     async function loadIngredient() {
@@ -122,12 +124,32 @@ export default function IngredientDetailed({ route, navigation }: Props) {
         <Text style={styles.summary}>{ingredient.summary}</Text>
       </View>
 
-      <View style={styles.action}>
-        <AppButton
-          label="Research/Sources"
-          onPress={() => navigation.navigate('Sources', { ingredientId })}
-        />
+      <View style={styles.actions}>
+        <View style={styles.actionButton}>
+          <AppButton
+            label="Research/Sources"
+            onPress={() => navigation.navigate('Sources', { ingredientId })}
+          />
+        </View>
+        <View style={styles.actionButton}>
+          <AppButton label="Ask AI" onPress={() => setChatVisible(true)} />
+        </View>
       </View>
+
+      <AiChatSheet
+        visible={chatVisible}
+        onClose={() => setChatVisible(false)}
+        context={{
+          ingredientId,
+          ingredientName: ingredient.name,
+          formalName: ingredient.formalName,
+        }}
+        suggestions={[
+          'Summarize the main risks',
+          'Explain the research findings',
+          'What should I know about this ingredient?',
+        ]}
+      />
     </ScrollView>
   );
 }
@@ -226,7 +248,12 @@ const createStyles = (colors: import('../theme/colors').SemanticThemeColors) =>
       fontFamily: typography.fonts.body,
       lineHeight: typography.fontSizes.medium * typography.lineHeights.normal,
     },
-    action: {
+    actions: {
       marginTop: spacing.lg,
+      flexDirection: 'row',
+      gap: spacing.sm,
+    },
+    actionButton: {
+      flex: 1,
     },
   });
