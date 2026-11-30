@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Keyboard,
   Modal,
   Platform,
   Pressable,
@@ -12,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../../theme';
 import { useAppSettings, vibrateIfEnabled } from '../../state/AppSettingsContext';
 import { placeholderAiChatService, type AiChatContext } from '../../services/AiChatService';
@@ -33,16 +35,32 @@ type AiChatSheetProps = {
 
 export function AiChatSheet({ visible, onClose, context, suggestions }: AiChatSheetProps) {
   const { colors, settings } = useAppSettings();
+  const insets = useSafeAreaInsets();
   const styles = createStyles(colors.theme);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const nextMessageId = useRef(1);
   const scrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
     if (!visible) setDraft('');
   }, [visible]);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener('keyboardDidShow', () => {
+      setKeyboardVisible(true);
+    });
+    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardVisible(false);
+    });
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, []);
 
   const close = () => {
     vibrateIfEnabled(settings.vibrations);
@@ -92,10 +110,12 @@ export function AiChatSheet({ visible, onClose, context, suggestions }: AiChatSh
       visible={visible}
       onRequestClose={close}
       presentationStyle="overFullScreen"
+      statusBarTranslucent
+      navigationBarTranslucent
     >
       <KeyboardAvoidingView
         style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'android' ? 'height' : 'padding'}
       >
         <Pressable
           accessibilityRole="button"
@@ -103,7 +123,7 @@ export function AiChatSheet({ visible, onClose, context, suggestions }: AiChatSh
           style={styles.backdrop}
           onPress={close}
         />
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, keyboardVisible && styles.sheetWithKeyboard]}>
           <View style={styles.handle} />
           <View style={styles.header}>
             <View style={styles.headerCopy}>
@@ -185,7 +205,7 @@ export function AiChatSheet({ visible, onClose, context, suggestions }: AiChatSh
             ) : null}
           </ScrollView>
 
-          <View style={styles.composer}>
+          <View style={[styles.composer, { paddingBottom: Math.max(spacing.lg, insets.bottom) }]}>
             <TextInput
               style={styles.input}
               value={draft}
@@ -239,6 +259,9 @@ const createStyles = (colors: import('../../theme/colors').SemanticThemeColors) 
       borderBottomWidth: 0,
       borderColor: colors.border,
       overflow: 'hidden',
+    },
+    sheetWithKeyboard: {
+      height: '90%',
     },
     handle: {
       alignSelf: 'center',
