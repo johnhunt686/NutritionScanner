@@ -10,6 +10,7 @@ import SyncModal from './screens/SyncModal';
 import { db } from '../db/client';
 import { AppSettingsProvider, useAppSettings } from './state/AppSettingsContext';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 export default function App() {
   //declare database to force initialize
@@ -24,9 +25,11 @@ export default function App() {
   }
 
   return (
-    <AppSettingsProvider>
-      <AppContent />
-    </AppSettingsProvider>
+    <SafeAreaProvider>
+      <AppSettingsProvider>
+        <AppContent />
+      </AppSettingsProvider>
+    </SafeAreaProvider>
   );
 }
 
