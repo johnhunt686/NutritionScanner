@@ -14,6 +14,7 @@ import { theme } from '../theme';
 import { useAppSettings, vibrateIfEnabled } from '../state/AppSettingsContext';
 
 const { radii, spacing, border, typography } = theme;
+const RESYNC_PROMPT_INTERVAL_MS = 30 * 60 * 1000;
 
 export default function SyncModal() {
   const { colors, settings } = useAppSettings();
@@ -24,6 +25,7 @@ export default function SyncModal() {
   const [syncError, setSyncError] = useState<string | null>(null);
 
   const appState = useRef<AppStateStatus>(AppState.currentState);
+  const lastPromptedAt = useRef(Date.now());
 
   const handleSync = async () => {
     setSyncing(true);
@@ -43,9 +45,12 @@ export default function SyncModal() {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       if (appState.current.match(/inactive|background/) && nextState === 'active') {
-        setSyncResult(null);
-        setSyncError(null);
-        setVisible(true);
+        if (Date.now() - lastPromptedAt.current >= RESYNC_PROMPT_INTERVAL_MS) {
+          setSyncResult(null);
+          setSyncError(null);
+          setVisible(true);
+          lastPromptedAt.current = Date.now();
+        }
       }
 
       appState.current = nextState;
