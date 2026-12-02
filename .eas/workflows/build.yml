@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 26-build-pipeline
 
 jobs:
   build_android:
