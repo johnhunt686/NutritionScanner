@@ -11,5 +11,4 @@ jobs:
     name: Build Android App
     type: build
     params:
-      profile: production
       platform: android
