@@ -2,8 +2,12 @@
   "icon": "./src/assets/icon.png",
   "expo": {
     "name": "nutriScan",
-    "slug": "nutriscan",
-    "platforms": ["ios", "android", "web"],
+    "slug": "snackassistant",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "plugins": [
       "expo-sqlite",
       "expo-asset",
@@ -32,6 +36,12 @@
     },
     "ios": {
       "bundleIdentifier": "com.anonymous.nutriscan"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "06e809fb-e469-48ff-8c1f-ce8c11881297"
+      }
+    },
+    "owner": "snackassistant"
   }
 }
