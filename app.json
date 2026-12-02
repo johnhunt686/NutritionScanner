@@ -3,11 +3,7 @@
   "expo": {
     "name": "nutriScan",
     "slug": "snackassistant",
-    "platforms": [
-      "ios",
-      "android",
-      "web"
-    ],
+    "platforms": ["ios", "android", "web"],
     "plugins": [
       "expo-sqlite",
       "expo-asset",
