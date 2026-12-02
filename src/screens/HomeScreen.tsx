@@ -1,7 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -33,7 +36,12 @@ const USE_BLACK_AND_WHITE = true;
 const BW_CONTRAST = 3;
 const BW_THRESHOLD = 0.5;
 
-// These percentages define the visible frame and the approximate image crop.
+// Debug: after an ingredients scan, show the original, cropped, and black-and-white
+// images for each photo before continuing. Set to false for normal use.
+const DEBUG_PREPROCESSING = false;
+
+// These percentages define the green frame as a share of the screen. The photo crop is
+// calculated from them in getCropRect, which accounts for how the preview is scaled.
 const FRAME_LEFT = 0.1;
 const FRAME_TOP = 0.25;
 const FRAME_WIDTH = 0.8;
@@ -42,18 +50,58 @@ const FRAME_HEIGHT = 0.4;
 // Barcode / QR detection settings.
 const BARCODE_TYPES = ['qr', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code128'] as const;
 const LOOKUP_TIMEOUT_MS = 8000;
-const DISMISS_COOLDOWN_MS = 3000; // don't re-show the popup for the same code right after dismissing
-
-const FOCUS_PULSE_MS = 400;
-const FOCUS_RING_MS = 800;
+const FOCUS_PULSE_MS = 400; // how long autofocus stays in 'on' (focus once) mode per tap
+const FOCUS_RING_MS = 800; // how long the focus ring stays visible
 const FOCUS_RING_SIZE = 70;
+const DISMISS_COOLDOWN_MS = 3000; // don't re-show the popup for the same code right after dismissing
 
 type CapturedPhoto = { uri: string; width: number; height: number };
 type DetectedCode = { type: string; data: string };
+type DebugImages = { original: string; cropped: string; bw?: string };
 
 const deleteQuietly = (uri?: string) => {
   if (!uri) return;
   FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+};
+
+type ViewSize = { width: number; height: number };
+
+// Converts the on-screen green frame into a crop rectangle in photo pixels.
+// The camera preview fills the screen by scaling the photo up until it covers the view and
+// trimming the overflow equally on both sides, so screen percentages can't be applied to the
+// photo directly. This undoes that scaling and trimming.
+const getCropRect = (photo: CapturedPhoto, view: ViewSize | null) => {
+  let x: number;
+  let y: number;
+  let w: number;
+  let h: number;
+
+  if (view && view.width > 0 && view.height > 0) {
+    const scale = Math.max(view.width / photo.width, view.height / photo.height);
+    const trimX = (photo.width * scale - view.width) / 2; // screen px cut off the left/right
+    const trimY = (photo.height * scale - view.height) / 2; // screen px cut off the top/bottom
+
+    x = (view.width * FRAME_LEFT + trimX) / scale;
+    y = (view.height * FRAME_TOP + trimY) / scale;
+    w = (view.width * FRAME_WIDTH) / scale;
+    h = (view.height * FRAME_HEIGHT) / scale;
+  } else {
+    // View size not known yet: fall back to treating the photo like the screen.
+    x = photo.width * FRAME_LEFT;
+    y = photo.height * FRAME_TOP;
+    w = photo.width * FRAME_WIDTH;
+    h = photo.height * FRAME_HEIGHT;
+  }
+
+  // Keep the rectangle inside the photo, since the image manipulator throws if it isn't.
+  const originX = Math.min(Math.max(Math.round(x), 0), photo.width - 1);
+  const originY = Math.min(Math.max(Math.round(y), 0), photo.height - 1);
+  return {
+    originX,
+    originY,
+    width: Math.max(1, Math.min(Math.round(w), photo.width - originX)),
+    height: Math.max(1, Math.min(Math.round(h), photo.height - originY)),
+  };
 };
 
 // Pulls a GTIN out of a SmartLabel / GS1 Digital Link style URL,
@@ -137,6 +185,7 @@ export default function HomeScreen({ navigation }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
   const scanningRef = useRef(false);
+  const viewSizeRef = useRef<ViewSize | null>(null); // size of the camera preview on screen
 
   const [cameraReady, setCameraReady] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -157,6 +206,27 @@ export default function HomeScreen({ navigation }: Props) {
   const focusPulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const focusRingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Preprocessing preview (only used when DEBUG_PREPROCESSING is true).
+  const debugImagesRef = useRef<DebugImages[]>([]);
+  const pendingDebugTextRef = useRef<string>('');
+  const [debugImages, setDebugImages] = useState<DebugImages[] | null>(null);
+
+  const deleteDebugFiles = () => {
+    debugImagesRef.current.forEach(({ original, cropped, bw }) => {
+      deleteQuietly(original);
+      deleteQuietly(cropped);
+      deleteQuietly(bw);
+    });
+    debugImagesRef.current = [];
+  };
+
+  const closeDebugPreview = () => {
+    const text = pendingDebugTextRef.current;
+    deleteDebugFiles();
+    setDebugImages(null);
+    if (text) openWithText(text);
+  };
+
   // Single place that decides where scanned text goes, shared by OCR, QR and barcode flows.
   const openWithText = (text: string) => {
     if (settings.devSettings) {
@@ -173,15 +243,12 @@ export default function HomeScreen({ navigation }: Props) {
     let bwUri: string | undefined;
 
     try {
-      const originX = Math.round(photo.width * FRAME_LEFT);
-      const originY = Math.round(photo.height * FRAME_TOP);
-      const cropWidth = Math.min(photo.width - originX, Math.round(photo.width * FRAME_WIDTH));
-      const cropHeight = Math.min(photo.height - originY, Math.round(photo.height * FRAME_HEIGHT));
+      const crop = getCropRect(photo, viewSizeRef.current);
 
       const cropped = await ImageManipulator.manipulateAsync(
         photo.uri,
         [
-          { crop: { originX, originY, width: cropWidth, height: cropHeight } },
+          { crop },
           // Resize BEFORE black and white so Skia processes a small image.
           { resize: { width: OCR_IMAGE_WIDTH } },
         ],
@@ -207,15 +274,22 @@ export default function HomeScreen({ navigation }: Props) {
         }
       }
 
+      if (DEBUG_PREPROCESSING) {
+        debugImagesRef.current.push({ original: photo.uri, cropped: cropped.uri, bw: bwUri });
+      }
+
       return await recognize(ocrUri, {
         recognitionLevel: 'fast',
         languages: ['en-US'],
       });
     } finally {
-      // Clean up temp files for this photo.
-      deleteQuietly(photo.uri);
-      deleteQuietly(croppedUri);
-      deleteQuietly(bwUri);
+      // Clean up temp files for this photo. In debug mode they are kept for the preview
+      // and deleted when the preview is closed.
+      if (!DEBUG_PREPROCESSING) {
+        deleteQuietly(photo.uri);
+        deleteQuietly(croppedUri);
+        deleteQuietly(bwUri);
+      }
     }
   };
 
@@ -225,7 +299,9 @@ export default function HomeScreen({ navigation }: Props) {
     }
 
     scanningRef.current = true;
-    dismissPopup(false);
+    deleteDebugFiles(); // remove files from any earlier preview that wasn't closed
+    dismissPopup(false); // starting an ingredients scan closes any barcode popup
+    // Make sure a tap-to-focus pulse can't change camera settings mid-capture.
     if (focusPulseTimer.current) clearTimeout(focusPulseTimer.current);
     setFocusMode('off');
     setFocusPoint(null);
@@ -251,6 +327,9 @@ export default function HomeScreen({ navigation }: Props) {
 
         setPhotoCount(i + 1);
 
+        // Start processing now without awaiting, so the next capture begins
+        // immediately. The no-op catch prevents unhandled-rejection warnings
+        // if the loop exits early; Promise.all below still sees the error.
         const job = processPhoto(photo);
         job.catch(() => {});
         jobs.push(job);
@@ -261,7 +340,13 @@ export default function HomeScreen({ navigation }: Props) {
       const results = await Promise.all(jobs);
 
       if (results.length === TOTAL_PHOTOS) {
-        openWithText(combineOcrResults(results));
+        const combinedText = combineOcrResults(results);
+        if (DEBUG_PREPROCESSING) {
+          pendingDebugTextRef.current = combinedText;
+          setDebugImages([...debugImagesRef.current]);
+        } else {
+          openWithText(combinedText);
+        }
       } else {
         setError('Could not capture all five images. Please try again.');
       }
@@ -276,9 +361,9 @@ export default function HomeScreen({ navigation }: Props) {
     }
   };
 
-  // Called by the main camera whenever it sees a barcode/qrcode.
+  // Called by the main camera whenever it sees a code. Shows the popup; does nothing else.
   const handleBarcodeDetected = ({ type, data }: BarcodeScanningResult) => {
-    if (popupOpenRef.current || scanningRef.current) return;
+    if (popupOpenRef.current || scanningRef.current || debugImages) return;
 
     const text = data.trim();
     if (!text) return;
@@ -331,6 +416,7 @@ export default function HomeScreen({ navigation }: Props) {
     }
   };
 
+  // Tap to refocus
   const handleTapToFocus = (e: GestureResponderEvent) => {
     if (scanningRef.current || !cameraReady) return;
 
@@ -372,8 +458,14 @@ export default function HomeScreen({ navigation }: Props) {
         style={styles.camera}
         facing="back"
         animateShutter={false}
+        onLayout={(e) => {
+          viewSizeRef.current = e.nativeEvent.layout;
+        }}
         autofocus={focusMode}
         barcodeScannerSettings={{ barcodeTypes: [...BARCODE_TYPES] }}
+        // Always pass the handler: toggling this prop reconfigures the native camera session,
+        // which can break takePictureAsync. The handler itself ignores codes while the popup
+        // is open or an ingredients scan is running.
         onBarcodeScanned={handleBarcodeDetected}
         onCameraReady={() => setCameraReady(true)}
         onMountError={(mountError) => setError(mountError.message)}
@@ -388,7 +480,7 @@ export default function HomeScreen({ navigation }: Props) {
         <Text style={styles.frameLabel}>Align ingredients list inside box</Text>
       </View>
 
-      {/*Tap anywhere on the preview to refocus.*/}
+      {/* Tap anywhere on the preview to refocus. Sits under the buttons and popup. */}
       <Pressable
         style={StyleSheet.absoluteFill}
         onPress={handleTapToFocus}
@@ -432,7 +524,7 @@ export default function HomeScreen({ navigation }: Props) {
         </View>
       )}
 
-      {/*Barcode or QR popup*/}
+      {/* Small popup shown when a barcode or QR code is detected */}
       {detected && (
         <View style={styles.codePopup}>
           <View style={styles.codePopupHeader}>
@@ -522,6 +614,49 @@ export default function HomeScreen({ navigation }: Props) {
       >
         <Ionicons name="search-outline" size={28} color="white" />
       </TouchableOpacity>
+
+      {/* Debug: before/after preprocessing preview */}
+      <Modal visible={!!debugImages} animationType="slide" onRequestClose={closeDebugPreview}>
+        <View style={styles.debugContainer}>
+          <Text style={styles.debugTitle}>Preprocessing preview</Text>
+          <ScrollView contentContainerStyle={styles.debugScroll}>
+            {debugImages?.map((img, i) => (
+              <View key={`${img.original}-${i}`} style={styles.debugGroup}>
+                <Text style={styles.debugPhotoLabel}>Photo {i + 1}</Text>
+
+                <Text style={styles.debugLabel}>Original (full photo)</Text>
+                <Image
+                  source={{ uri: img.original }}
+                  style={styles.debugImage}
+                  resizeMode="contain"
+                />
+
+                <Text style={styles.debugLabel}>Before: cropped and resized</Text>
+                <Image
+                  source={{ uri: img.cropped }}
+                  style={styles.debugImage}
+                  resizeMode="contain"
+                />
+
+                <Text style={styles.debugLabel}>
+                  After: black and white{img.bw ? '' : ' (skipped or failed)'}
+                </Text>
+                {img.bw ? (
+                  <Image source={{ uri: img.bw }} style={styles.debugImage} resizeMode="contain" />
+                ) : null}
+              </View>
+            ))}
+          </ScrollView>
+          <TouchableOpacity
+            style={styles.debugButton}
+            onPress={closeDebugPreview}
+            accessibilityRole="button"
+            accessibilityLabel="Continue to results"
+          >
+            <Text style={styles.debugButtonText}>Continue to results</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -728,6 +863,8 @@ const createStyles = (colors: import('../theme/colors').SemanticThemeColors) =>
       justifyContent: 'center',
       alignItems: 'center',
     },
+
+    // Barcode / QR popup (sits just above the bottom button bar)
     codePopup: {
       position: 'absolute',
       bottom: 175,
@@ -787,5 +924,57 @@ const createStyles = (colors: import('../theme/colors').SemanticThemeColors) =>
       color: colors.text,
       fontWeight: '600',
       fontSize: 15,
+    },
+
+    // Preprocessing preview (debug)
+    debugContainer: {
+      flex: 1,
+      backgroundColor: colors.background,
+      paddingTop: 60,
+      paddingHorizontal: 16,
+      paddingBottom: 24,
+    },
+    debugTitle: {
+      color: colors.text,
+      fontSize: 20,
+      fontWeight: '700',
+      marginBottom: 12,
+    },
+    debugScroll: {
+      paddingBottom: 16,
+      gap: 24,
+    },
+    debugGroup: {
+      gap: 6,
+    },
+    debugPhotoLabel: {
+      color: colors.text,
+      fontSize: 16,
+      fontWeight: '700',
+    },
+    debugLabel: {
+      color: colors.text,
+      fontSize: 13,
+      opacity: 0.7,
+      marginTop: 6,
+    },
+    debugImage: {
+      width: '100%',
+      height: 180,
+      backgroundColor: 'black',
+      borderRadius: 8,
+    },
+    debugButton: {
+      backgroundColor: colors.primary,
+      minHeight: 48,
+      borderRadius: 12,
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginTop: 8,
+    },
+    debugButtonText: {
+      color: colors.background,
+      fontWeight: '700',
+      fontSize: 16,
     },
   });
