@@ -145,9 +145,9 @@ export default function IngredientDetailed({ route, navigation }: Props) {
           formalName: ingredient.formalName,
         }}
         suggestions={[
-          'Summarize the main risks',
-          'Explain the research findings',
-          'What should I know about this ingredient?',
+          `What are the main safety findings about ${ingredient.name}?`,
+          `What risks are associated with ${ingredient.name}?`,
+          `What does the research say about ${ingredient.name}?`,
         ]}
       />
     </ScrollView>

@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../../theme';
 import { useAppSettings, vibrateIfEnabled } from '../../state/AppSettingsContext';
-import { placeholderAiChatService, type AiChatContext } from '../../services/AiChatService';
+import { aiChatService, type AiChatContext } from '../../services/AiChatService';
 
 const { radii, spacing, border, typography } = theme;
 
@@ -80,7 +80,7 @@ export function AiChatSheet({ visible, onClose, context, suggestions }: AiChatSh
     setSending(true);
 
     try {
-      const response = await placeholderAiChatService.send({
+      const response = await aiChatService.send({
         context,
         message: trimmed,
       });
@@ -88,13 +88,16 @@ export function AiChatSheet({ visible, onClose, context, suggestions }: AiChatSh
         ...current,
         { id: nextMessageId.current++, role: 'assistant', text: response },
       ]);
-    } catch {
+    } catch (error) {
       setMessages((current) => [
         ...current,
         {
           id: nextMessageId.current++,
           role: 'assistant',
-          text: 'The AI service is unavailable. Please try again.',
+          text:
+            error instanceof Error
+              ? error.message
+              : 'The AI service is unavailable. Please try again.',
         },
       ]);
     } finally {

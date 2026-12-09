@@ -290,15 +290,18 @@
       }
       .records {
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         max-height: min(68vh, 780px);
         overflow: auto;
         padding-right: 3px;
+        min-width: 0;
       }
       .record {
         border-top: 1px solid var(--line);
         padding: 13px 0;
         display: grid;
         gap: 7px;
+        min-width: 0;
       }
       .record:first-child {
         border-top: 0;
@@ -327,6 +330,37 @@
         white-space: pre-wrap;
         overflow-wrap: anywhere;
       }
+      .research-summary {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+      .source-link {
+        min-width: 0;
+      }
+      .record p.tag-ingredient-list {
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .record-meta.research-meta {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+        width: 100%;
+        min-width: 0;
+      }
+      .record-meta.research-meta > * {
+        display: block;
+        width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
       .record-meta {
         display: flex;
         flex-wrap: wrap;
@@ -354,6 +388,16 @@
       .remove-button:hover {
         background: #fcf0ed;
         color: #74271e;
+      }
+      .record-actions {
+        display: flex;
+        flex: 0 0 auto;
+        gap: 6px;
+      }
+      .edit-button {
+        min-height: 34px;
+        padding: 0 10px;
+        font-size: 13px;
       }
       .hint,
       .empty {
@@ -788,6 +832,22 @@
           },
         ]),
       );
+      let activeEdit = null;
+      const editors = {
+        ingredients: { form: 'ingredient-form', status: 'ingredient-status', label: 'ingredient' },
+        tags: { form: 'tag-form', status: 'tag-status', label: 'tag' },
+        research: { form: 'research-form', status: 'research-status', label: 'research' },
+        descriptions: {
+          form: 'description-form',
+          status: 'description-status',
+          label: 'description',
+        },
+        determinations: {
+          form: 'determination-form',
+          status: 'determination-status',
+          label: 'determination',
+        },
+      };
 
       async function request(url, options = {}) {
         const response = await fetch(url, options);
@@ -1052,17 +1112,137 @@
         return button;
       }
 
+      function makeEditButton(label, onClick) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'edit-button';
+        button.textContent = 'Edit';
+        button.setAttribute('aria-label', `Edit ${label}`);
+        button.addEventListener('click', onClick);
+        return button;
+      }
+
+      function recordActions(label, onEdit, onRemove) {
+        const actions = document.createElement('div');
+        actions.className = 'record-actions';
+        actions.append(makeEditButton(label, onEdit));
+        if (onRemove) actions.append(makeRemoveButton(label, onRemove));
+        return actions;
+      }
+
+      function cancelOtherEdit(kind) {
+        if (activeEdit && activeEdit.kind !== kind) cancelEdit(activeEdit.kind);
+      }
+
+      function beginEdit(kind, row) {
+        cancelOtherEdit(kind);
+        const editor = editors[kind];
+        const form = byId(editor.form);
+        activeEdit = { kind, id: row.id };
+        form.reset();
+
+        if (kind === 'ingredients') {
+          form.elements.formalName.value = row.formal_name;
+          form.elements.commonName.value = row.common_name || '';
+          selectedByGroup.ingredientTags = new Set(row.tag_ids);
+          fillCheckboxes('ingredient-tags');
+        } else if (kind === 'tags') {
+          form.elements.name.value = row.name;
+          form.elements.color.value = row.color || '#176b4a';
+          selectedByGroup.tagIngredients = new Set(row.ingredient_ids);
+          fillCheckboxes('tag-ingredients');
+        } else if (kind === 'research') {
+          form.elements.summary.value = row.summary || '';
+          form.elements.link.value = row.link || '';
+          selectedByGroup.researchIngredients = new Set(row.ingredient_ids);
+          fillCheckboxes('research-ingredients');
+        } else if (kind === 'descriptions') {
+          chooseIngredient(
+            'description',
+            catalog.ingredients.find((item) => item.id === row.ingredient_id),
+          );
+          form.elements.descriptionShort.value = row.description_short || '';
+          form.elements.descriptionLong.value = row.description_long || '';
+        } else {
+          chooseIngredient(
+            'determination',
+            catalog.ingredients.find((item) => item.id === row.ingredient_id),
+          );
+          form.elements.confidence.value = row.confidence;
+          form.elements.text.value = row.text;
+        }
+
+        form.previousElementSibling.textContent = `Edit ${editor.label}`;
+        form.querySelector('button[type="submit"]').textContent = 'Save changes';
+        form.querySelector('[data-cancel-edit]').hidden = false;
+        setStatus(editor.status, `Editing ${editor.label}.`);
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      function cancelEdit(kind) {
+        if (activeEdit?.kind !== kind) return;
+        const editor = editors[kind];
+        const form = byId(editor.form);
+        activeEdit = null;
+        form.reset();
+        form.previousElementSibling.textContent = `Add ${editor.label}`;
+        form.querySelector('button[type="submit"]').textContent = `Add ${editor.label}`;
+        form.querySelector('[data-cancel-edit]').hidden = true;
+        if (kind === 'ingredients') {
+          selectedByGroup.ingredientTags.clear();
+          fillCheckboxes('ingredient-tags');
+        } else if (kind === 'tags') {
+          selectedByGroup.tagIngredients.clear();
+          fillCheckboxes('tag-ingredients');
+        } else if (kind === 'research') {
+          selectedByGroup.researchIngredients.clear();
+          fillCheckboxes('research-ingredients');
+        }
+        setStatus(editor.status, '');
+      }
+
+      Object.entries(editors).forEach(([kind, editor]) => {
+        const form = byId(editor.form);
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'secondary';
+        cancel.textContent = 'Cancel';
+        cancel.dataset.cancelEdit = '';
+        cancel.hidden = true;
+        cancel.addEventListener('click', () => cancelEdit(kind));
+        form.querySelector('.submit-row').insertBefore(cancel, form.querySelector('.status'));
+      });
+
       async function removeRecord(kind, row) {
-        const isIngredient = kind === 'ingredients';
-        const name = isIngredient ? row.formal_name : row.name;
-        const consequences = isIngredient
-          ? 'This also removes its descriptions, determinations, tag/research links, and linked phone preferences on the next sync.'
-          : 'This also removes ingredient links and linked phone preferences on the next sync.';
+        const names = {
+          ingredients: row.formal_name,
+          tags: row.name,
+          research: row.summary || `research #${row.id}`,
+          descriptions: `description for ${row.ingredient_name}`,
+          determinations: `determination for ${row.ingredient_name}`,
+        };
+        const singularLabels = {
+          ingredients: 'Ingredient',
+          tags: 'Tag',
+          research: 'Research',
+          descriptions: 'Description',
+          determinations: 'Determination',
+        };
+        const consequences = {
+          ingredients:
+            'This also removes its descriptions, determinations, tag/research links, and linked phone preferences on the next sync.',
+          tags: 'This also removes its ingredient links and linked phone preferences on the next sync.',
+          research: 'This also removes its ingredient links and any uploaded PDF.',
+          descriptions: 'This removes the description record.',
+          determinations: 'This removes the determination record.',
+        };
+        const name = names[kind];
         if (!window.confirm(`Remove “${name}”? ${consequences}`)) return;
         try {
           await request(`/api/${kind}/${row.id}`, { method: 'DELETE' });
+          if (activeEdit?.kind === kind && activeEdit.id === row.id) cancelEdit(kind);
           await loadCatalog();
-          setStatus('catalog-status', `${isIngredient ? 'Ingredient' : 'Tag'} removed.`);
+          setStatus('catalog-status', `${singularLabels[kind]} removed.`);
         } catch (error) {
           setStatus('catalog-status', error.message, true);
         }
@@ -1090,7 +1270,11 @@
           addText(copy, 'p', row.tag_names.length ? row.tag_names.join(', ') : 'No tags');
           item.append(
             copy,
-            makeRemoveButton(row.formal_name, () => removeRecord('ingredients', row)),
+            recordActions(
+              row.formal_name,
+              () => beginEdit('ingredients', row),
+              () => removeRecord('ingredients', row),
+            ),
           );
           list.append(item);
         }
@@ -1118,14 +1302,18 @@
             'p',
             `${row.ingredient_count} ${row.ingredient_count === 1 ? 'ingredient' : 'ingredients'}`,
           );
-          addText(
-            copy,
-            'p',
-            row.ingredient_names.length ? row.ingredient_names.join(', ') : 'No linked ingredients',
-          );
+          const ingredientNames = row.ingredient_names.length
+            ? row.ingredient_names.join(', ')
+            : 'No linked ingredients';
+          const linkedIngredients = addText(copy, 'p', ingredientNames, 'tag-ingredient-list');
+          linkedIngredients.title = ingredientNames;
           item.append(
             copy,
-            makeRemoveButton(row.name, () => removeRecord('tags', row)),
+            recordActions(
+              row.name,
+              () => beginEdit('tags', row),
+              () => removeRecord('tags', row),
+            ),
           );
           list.append(item);
         }
@@ -1147,29 +1335,44 @@
         for (const row of rows) {
           const item = document.createElement('article');
           item.className = 'record';
-          addText(item, 'h3', row.summary || 'Untitled research');
+          const summary = addText(item, 'h3', row.summary || 'Untitled research');
+          summary.className = 'research-summary';
+          summary.title = row.summary || 'Untitled research';
           const meta = document.createElement('div');
-          meta.className = 'record-meta';
-          addText(
-            meta,
-            'span',
-            row.ingredient_names.length ? row.ingredient_names.join(', ') : 'Unlinked',
-          );
+          meta.className = 'record-meta research-meta';
+          const ingredientNames = row.ingredient_names.length
+            ? row.ingredient_names.join(', ')
+            : 'Unlinked';
+          const ingredientLine = addText(meta, 'span', ingredientNames);
+          ingredientLine.title = ingredientNames;
           if (row.link) {
             const link = document.createElement('a');
             link.href = row.link;
             link.target = '_blank';
             link.rel = 'noreferrer';
-            link.textContent = 'Open source';
+            link.className = 'source-link';
+            link.textContent = row.link;
+            link.title = row.link;
             meta.append(link);
           }
           if (row.storage_key) {
             const download = document.createElement('a');
             download.href = `/api/files/${encodeURIComponent(row.storage_key)}`;
             download.textContent = row.document_name || 'Download PDF';
+            download.title = row.document_name || 'Download PDF';
             meta.append(download);
-          } else if (row.document_name) addText(meta, 'span', row.document_name);
+          } else if (row.document_name) {
+            const documentName = addText(meta, 'span', row.document_name);
+            documentName.title = row.document_name;
+          }
           item.append(meta);
+          item.append(
+            recordActions(
+              row.summary || 'research',
+              () => beginEdit('research', row),
+              () => removeRecord('research', row),
+            ),
+          );
           list.append(item);
         }
       }
@@ -1193,6 +1396,13 @@
           addText(item, 'h3', row.ingredient_name);
           if (row.description_short) addText(item, 'p', row.description_short);
           if (row.description_long) addText(item, 'p', row.description_long);
+          item.append(
+            recordActions(
+              `description for ${row.ingredient_name}`,
+              () => beginEdit('descriptions', row),
+              () => removeRecord('descriptions', row),
+            ),
+          );
           list.append(item);
         }
       }
@@ -1220,6 +1430,13 @@
           meta.className = 'record-meta';
           addText(meta, 'span', `Confidence: ${row.confidence}`);
           item.append(meta);
+          item.append(
+            recordActions(
+              `determination for ${row.ingredient_name}`,
+              () => beginEdit('determinations', row),
+              () => removeRecord('determinations', row),
+            ),
+          );
           list.append(item);
         }
       }
@@ -1249,20 +1466,34 @@
       document.querySelectorAll('[data-checkbox-search]').forEach((input) => {
         input.addEventListener('input', () => fillCheckboxes(input.dataset.checkboxSearch));
       });
-      async function submitJsonForm(formId, statusId, url, payload, successMessage) {
+      async function submitForm(kind, formId, statusId, url, payload, successMessage) {
+        cancelOtherEdit(kind);
         const form = byId(formId);
         const submit = form.querySelector('button[type="submit"]');
         submit.disabled = true;
         setStatus(statusId, 'Saving…');
         try {
-          await request(url, {
-            method: 'POST',
+          const editing = activeEdit?.kind === kind;
+          const result = await request(editing ? `${url}/${activeEdit.id}` : url, {
+            method: editing ? 'PUT' : 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload(form)),
           });
+          const message = editing
+            ? `${editors[kind].label} updated.`
+            : typeof successMessage === 'function'
+              ? successMessage(result)
+              : successMessage;
+          activeEdit = null;
           form.reset();
+          form.previousElementSibling.textContent = `Add ${editors[kind].label}`;
+          submit.textContent = `Add ${editors[kind].label}`;
+          form.querySelector('[data-cancel-edit]').hidden = true;
+          if (kind === 'ingredients') selectedByGroup.ingredientTags.clear();
+          if (kind === 'tags') selectedByGroup.tagIngredients.clear();
+          if (kind === 'research') selectedByGroup.researchIngredients.clear();
           await loadCatalog();
-          setStatus(statusId, successMessage);
+          setStatus(statusId, message);
         } catch (error) {
           setStatus(statusId, error.message, true);
         } finally {
@@ -1299,70 +1530,50 @@
       byId('ingredient-form').addEventListener('submit', (event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        const submit = form.querySelector('button[type="submit"]');
-        submit.disabled = true;
-        setStatus('ingredient-status', 'Saving…');
-        request('/api/ingredients', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            formalName: form.elements.formalName.value,
-            commonName: form.elements.commonName.value,
+        submitForm(
+          'ingredients',
+          'ingredient-form',
+          'ingredient-status',
+          '/api/ingredients',
+          (current) => ({
+            formalName: current.elements.formalName.value,
+            commonName: current.elements.commonName.value,
             tagIds: selectedIds('ingredient-tags'),
           }),
-        })
-          .then(async () => {
-            form.reset();
-            selectedByGroup.ingredientTags.clear();
-            await loadCatalog();
-            setStatus('ingredient-status', 'Ingredient added.');
-          })
-          .catch((error) => setStatus('ingredient-status', error.message, true))
-          .finally(() => {
-            submit.disabled = false;
-          });
+          'Ingredient added.',
+        );
       });
 
       byId('tag-form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        const submit = form.querySelector('button[type="submit"]');
-        submit.disabled = true;
-        setStatus('tag-status', 'Saving…');
-        try {
-          const result = await request('/api/tags', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              name: form.elements.name.value,
-              color: form.elements.color.value,
-              ingredientIds: selectedIds('tag-ingredients'),
-            }),
-          });
-          form.reset();
-          selectedByGroup.tagIngredients.clear();
-          await loadCatalog();
-          setStatus(
-            'tag-status',
+        submitForm(
+          'tags',
+          'tag-form',
+          'tag-status',
+          '/api/tags',
+          (current) => ({
+            name: current.elements.name.value,
+            color: current.elements.color.value,
+            ingredientIds: selectedIds('tag-ingredients'),
+          }),
+          (result) =>
             result.created
               ? 'Tag added.'
               : result.linkedIngredients
                 ? 'Existing tag links updated.'
                 : 'That tag already exists.',
-          );
-        } catch (error) {
-          setStatus('tag-status', error.message, true);
-        } finally {
-          submit.disabled = false;
-        }
+        );
       });
 
       byId('research-form').addEventListener('submit', async (event) => {
         event.preventDefault();
+        cancelOtherEdit('research');
         const form = event.currentTarget;
         const submit = form.querySelector('button[type="submit"]');
         submit.disabled = true;
         setStatus('research-status', 'Saving…');
+        const editing = activeEdit?.kind === 'research';
         try {
           const body = new FormData();
           body.append('summary', form.elements.summary.value);
@@ -1370,11 +1581,18 @@
           body.append('ingredientIds', JSON.stringify(selectedIds('research-ingredients')));
           if (form.elements.document.files[0])
             body.append('document', form.elements.document.files[0]);
-          await request('/api/research', { method: 'POST', body });
+          await request(editing ? `/api/research/${activeEdit.id}` : '/api/research', {
+            method: editing ? 'PUT' : 'POST',
+            body,
+          });
+          activeEdit = null;
           form.reset();
+          form.previousElementSibling.textContent = 'Add research';
+          submit.textContent = 'Add research';
+          form.querySelector('[data-cancel-edit]').hidden = true;
           selectedByGroup.researchIngredients.clear();
           await loadCatalog();
-          setStatus('research-status', 'Research added.');
+          setStatus('research-status', editing ? 'Research updated.' : 'Research added.');
         } catch (error) {
           setStatus('research-status', error.message, true);
         } finally {
@@ -1385,7 +1603,8 @@
       byId('description-form').addEventListener('submit', (event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        submitJsonForm(
+        submitForm(
+          'descriptions',
           'description-form',
           'description-status',
           '/api/descriptions',
@@ -1401,7 +1620,8 @@
       byId('determination-form').addEventListener('submit', (event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        submitJsonForm(
+        submitForm(
+          'determinations',
           'determination-form',
           'determination-status',
           '/api/determinations',
