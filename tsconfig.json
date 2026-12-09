@@ -10,6 +10,7 @@
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
     "strict": true,
+    "types": ["react-native", "jest"],
     "paths": {
       "@/*": ["./src/*"]
     }
