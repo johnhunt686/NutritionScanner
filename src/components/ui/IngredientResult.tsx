@@ -53,11 +53,23 @@ export const IngredientResult: React.FC<IngredientResultProps> = ({
         onPress ? `View details for ${name}` : `${name} was not found in the database`
       }
     >
-      <View style={[styles.iconBadge, isUnmatched && styles.unmatchedIconBadge]}>
+      <View
+        style={[
+          styles.iconBadge,
+          isUnmatched && styles.unmatchedIconBadge,
+          isAlerted && styles.unmatchedIconBadge,
+        ]}
+      >
         <Ionicons
-          name={isUnmatched || isAlerted ? 'alert-circle-outline' : 'nutrition-outline'}
+          name={
+            isUnmatched
+              ? 'alert-circle-outline'
+              : isAlerted
+                ? 'warning-outline'
+                : 'nutrition-outline'
+          }
           size={21}
-          color={isUnmatched ? colors.theme.alert : colors.theme.primary}
+          color={isUnmatched || isAlerted ? colors.theme.alert : colors.theme.primary}
         />
       </View>
 
