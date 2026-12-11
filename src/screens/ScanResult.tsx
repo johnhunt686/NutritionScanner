@@ -10,6 +10,7 @@ import { parseIngredients } from '../utils/parseIngredients';
 import { useAppSettings } from '../state/AppSettingsContext';
 
 const { spacing, border, typography, radii } = theme;
+const showUnmatched = false;
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ScanResult'>;
 type Result = {
@@ -30,9 +31,12 @@ export default function ScanResult({ route, navigation }: Props) {
 
   const [results, setResults] = useState<Result[]>([]);
   const [loading, setLoading] = useState(true);
+  const [responseTime, setResponseTime] = useState<number | null>(null);
 
   useEffect(() => {
     async function loadResults() {
+      const startTime = Date.now();
+      setResponseTime(null);
       // parseIngredients handles commas inside parentheses, "and/or",
       // and shared suffixes like "corn, canola, and sunflower oil".
       const segments = parseIngredients((scannedText ?? '').replace(/^ingredients:\s*/i, ''));
@@ -106,6 +110,8 @@ export default function ScanResult({ route, navigation }: Props) {
         });
 
         setResults(unique);
+        const endTime = Date.now();
+        setResponseTime(endTime - startTime);
       } catch (error) {
         console.error('Failed to load from database', error);
         setResults([]);
@@ -119,6 +125,7 @@ export default function ScanResult({ route, navigation }: Props) {
   const matchedCount = results.filter((result) => result.matched).length;
   const unmatchedCount = results.length - matchedCount;
   const alertedCount = results.filter((result) => result.alerted).length;
+  const visibleResults = showUnmatched ? results : results.filter((result) => result.matched);
 
   return (
     <View style={styles.container}>
@@ -141,6 +148,7 @@ export default function ScanResult({ route, navigation }: Props) {
             {matchedCount} matched
             {unmatchedCount > 0 ? ` · ${unmatchedCount} not found` : ''}
             {alertedCount > 0 ? ` · ${alertedCount} with alerts` : ''}
+            {responseTime !== null ? ` · ${Math.round(responseTime)} ms` : ''}
           </Text>
         )}
       </View>
@@ -150,17 +158,25 @@ export default function ScanResult({ route, navigation }: Props) {
           <ActivityIndicator color={colors.theme.primary} />
           <Text style={styles.stateText}>Matching ingredients...</Text>
         </View>
-      ) : results.length === 0 ? (
+      ) : visibleResults.length === 0 ? (
         <View style={styles.centeredState}>
           <View style={styles.emptyIcon}>
             <Ionicons name="scan-outline" size={28} color={colors.theme.primary} />
           </View>
-          <Text style={styles.emptyTitle}>No ingredients detected</Text>
-          <Text style={styles.stateText}>Try scanning the ingredient list again.</Text>
+          <Text style={styles.emptyTitle}>
+            {visibleResults.length === 0
+              ? 'No ingredients detected'
+              : 'No matching ingredients found'}
+          </Text>
+          <Text style={styles.stateText}>
+            {results.length === 0
+              ? 'Try scanning the ingredient list again.'
+              : 'No ingredients in the databse matched your search.'}
+          </Text>
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.resultsList}>
-          {results.map((result) => (
+          {visibleResults.map((result) => (
             <IngredientResult
               key={result.id}
               name={result.name}
